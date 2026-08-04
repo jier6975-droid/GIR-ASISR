@@ -1,0 +1,81 @@
+# Set this explicitly (or pass --fno-checkpoint); no GIR/FNO weights ship here.
+fno_checkpoint: null
+measure_eps: 1.0e-6
+grid_range: [-5.0, 5.0]
+output_dir: ./save/_train-edsr-baseline-liif-gir
+seed: 42
+
+train_dataset:
+  dataset:
+    name: image-folder
+    args:
+      root_path: ../Data/DIV2K_train_HR
+      repeat: 20
+      cache: in_memory
+  wrapper:
+    name: sr-implicit-gir-downsampled
+    args:
+      inp_size: 48
+      scale_min: 1
+      scale_max: 4
+      augment: true
+      sample_q: 2304
+  # HR patches vary with continuous scale, so keep this conservative.
+  batch_size: 2
+  num_workers: 4
+
+val_dataset:
+  dataset:
+    name: image-folder
+    args:
+      root_path: ../Data/DIV2K_valid_HR
+      first_k: 10
+      cache: in_memory
+  wrapper:
+    name: sr-implicit-gir-downsampled
+    args:
+      inp_size: 48
+      scale_min: 1
+      scale_max: 4
+      sample_q: 2304
+  batch_size: 1
+  num_workers: 2
+
+model:
+  name: gir-liif
+  args:
+    codec_checkpoint: null
+    measure_eps: 1.0e-6
+    grid_range: [-5.0, 5.0]
+    codec_args:
+      solver_boundary: square
+      projection_eps: 1.0e-6
+    encoder_spec:
+      name: edsr-baseline
+      args:
+        n_colors: 6
+        no_upsampling: true
+    imnet_spec:
+      name: mlp
+      args:
+        out_dim: 6
+        hidden_list: [256, 256, 256, 256]
+
+loss:
+  l1_weight: 1.0
+  magnitude_weight: 0.01
+  max_mu_magnitude: 0.99
+  # Applied only when sample_idx covers the complete HR grid.
+  smoothness_weight: 0.0
+
+optimizer:
+  name: adam
+  args:
+    lr: 1.e-4
+
+epoch_max: 1000
+multi_step_lr:
+  milestones: [200, 400, 600, 800]
+  gamma: 0.5
+epoch_val: 1
+epoch_save: 50

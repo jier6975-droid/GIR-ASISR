@@ -1,0 +1,73 @@
+# Production settings. Generated data and checkpoints intentionally live outside this repository.
+seed: 42
+device: auto
+deterministic: true
+
+model_params:
+  modes1: 16
+  modes2: 16
+  width: 64
+
+data_params:
+  manifest: /root/Data/GIR_DIV2K_OT/manifest.jsonl
+  measure_eps: 1.0e-6
+  synthetic: false
+  allow_identity: false
+  bucket_by_shape: true
+  num_workers: 4
+  pin_memory: true
+
+train_params:
+  epochs: 200
+  batch_size: 2
+  grad_clip: 1.0
+  log_every: 50
+  checkpoint_dir: /root/checkpoints/gir_fno_div2k_rgb
+
+optimizer_params:
+  name: adamw
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+
+scheduler_params:
+  name: cosine
+  min_lr: 1.0e-6
+
+loss_params:
+  mesh_mse_weight: 1.0
+  area_weight: 1.0
+  mu_barrier_weight: 0.01
+  mu_limit: 0.98
+  mu_barrier_type: hinge
+  mu_barrier_sharpness: 20.0
+  beltrami_eps: 1.0e-12
+
+# Applied only by `python train_gir_fno.py --smoke`. It never reads or writes production data.
+smoke_overrides:
+  device: cpu
+  deterministic: true
+  model_params:
+    modes1: 4
+    modes2: 4
+    width: 8
+  data_params:
+    synthetic: true
+    allow_identity: true
+    synthetic_size: 12
+    synthetic_train_samples: 2
+    synthetic_val_samples: 1
+    bucket_by_shape: true
+    num_workers: 0
+    pin_memory: false
+  train_params:
+    epochs: 1
+    batch_size: 2
+    grad_clip: 1.0
+    log_every: 1
+    checkpoint_dir: /tmp/gir_fno_smoke_checkpoints
+  scheduler_params:
+    name: none
+  loss_params:
+    mesh_mse_weight: 1.0
+    area_weight: 0.1
+    mu_barrier_weight: 0.001

@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.coverage
+
+# Environments and local editor state
+.venv/
+.conda/
+.vscode/
+.idea/
+
+# Datasets, generated geometry, and model outputs
+Data/
+load/
+data/
+ot_data/
+checkpoints/
+outputs/
+save/
+gir-results/
+*.pth
+*.pt
+*.ckpt
+
+# Generated experiment artifacts
+*.log
+temp_Images/
+results/

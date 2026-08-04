@@ -1,0 +1,28 @@
+# Pass --model explicitly; this project does not include a GIR-LIIF checkpoint.
+checkpoint: null
+
+test_dataset:
+  dataset:
+    name: image-folder
+    args:
+      root_path: ../Data/DIV2K_valid_HR
+      cache: none
+  wrapper:
+    name: sr-implicit-gir-downsampled
+    args:
+      inp_size: null
+      scale_min: 4
+      scale_max: 4
+      sample_q: null
+  batch_size: 1
+  num_workers: 2
+
+eval_type: div2k-4
+eval_bsize: 30000
+max_mu_magnitude: 0.99
+output_dir: ./gir-results/div2k-x4
+
+save:
+  rgb: false
+  mu: false
+  mesh: false

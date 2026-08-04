@@ -99,4 +99,87 @@ The output image of equivariance observation experiments would be like:
 Figure 5. Illustration of the output images of original and its rotation-equivariant improvement (p16 rotation equivariant), when the network is randomly initialized with out any training.
 </p>
 
+## GIR + EDSR + LIIF
+
+The GIR path is independent of the original RGB and Rot-E entrypoints. It
+encodes each RGB channel with one shared frozen FNO, packs the three complex
+Beltrami fields as six real/imaginary channels, applies `edsr-baseline +
+liif_old`, and decodes the predicted field with a CPU/SciPy Beltrami solver.
+Generated OT data and checkpoints must stay outside this repository.
+
+### 1. Build the exact-OT data backend
+
+```bash
+cmake -S /root/gir/OT-Semi-SR/OT_11_06_2020 \
+      -B /tmp/gir-ot-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/gir-ot-build -j
+```
+
+The expected executable is `/tmp/gir-ot-build/bin/OT`. This build is
+read-only with respect to `/root/gir`.
+
+### 2. Prepare RGB-channel DIV2K supervision
+
+```bash
+python tools/gir/prepare_ot_dataset.py \
+  --image-dir /root/Data/DIV2K_train_HR \
+  --output-dir /root/Data/GIR_DIV2K_OT \
+  --backend external \
+  --ot-root /tmp/gir-ot-build \
+  --ot-executable bin/OT \
+  --sizes 48,64,96,128,192 \
+  --patches-per-image 5 \
+  --skip-existing
+```
+
+The manifest records a fixed image-level train/validation split, channel
+means, exact-OT failures, and normalized mesh paths. Failed batches are
+retried twice by default.
+
+### 3. Train and validate the shared FNO
+
+```bash
+python train_gir_fno.py --config configs/gir/fno-div2k-rgb.yaml
+python tools/gir/validate_fno.py \
+  --checkpoint /root/checkpoints/gir_fno_div2k_rgb/best.pt \
+  --split val
+```
+
+Do not proceed to LIIF training until validation shows acceptable mesh,
+Beltrami, and image-recovery errors with `mu_max_abs < 1`. The synthetic
+smoke path only checks execution and checkpoint reload:
+
+```bash
+python train_gir_fno.py --config configs/gir/fno-div2k-rgb.yaml --smoke
+```
+
+### 4. Train and test GIR-LIIF
+
+Set `fno_checkpoint` in
+`configs/train-div2k/train-edsr-baseline-liif-gir.yaml`, or pass it directly:
+
+```bash
+python train_gir.py \
+  --config configs/train-div2k/train-edsr-baseline-liif-gir.yaml \
+  --fno-checkpoint /root/checkpoints/gir_fno_div2k_rgb/best.pt
+
+python test_gir.py \
+  --config configs/test/test-div2k-4-gir.yaml \
+  --model ./save/_train-edsr-baseline-liif-gir/epoch-best.pth
+```
+
+Testing reports PSNR/SSIM, mu L1, FNO round-trip MSE, estimated-mass error,
+invalid mu/grid ratios, runtime, and peak CUDA memory. `--save-rgb`,
+`--save-mu`, and `--save-mesh` retain intermediate outputs.
+
+### Regression tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The production `measure_eps` is `1e-6` in data preparation, FNO training,
+GIR encoding, and recovery. A checkpoint trained with a different value must
+use that same value throughout the downstream configuration.
+
     
