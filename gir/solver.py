@@ -173,7 +173,7 @@ def _solve_one(
 
 def solve_mesh_from_mu(
     mu: torch.Tensor,
-    grid_range: tuple[float, float] = (-5.0, 5.0),
+    grid_range: tuple[float, float] = (0.0, 1.0),
     boundary: str = "square",
     *,
     project: bool = False,
@@ -243,7 +243,7 @@ def solve_mesh_from_mu(
 
 def solve_rgb_meshes_from_mu6(
     mu6: torch.Tensor,
-    grid_range: tuple[float, float] = (-5.0, 5.0),
+    grid_range: tuple[float, float] = (0.0, 1.0),
     boundary: str = "square",
     *,
     project: bool = False,

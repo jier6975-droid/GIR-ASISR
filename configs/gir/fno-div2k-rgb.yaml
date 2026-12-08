@@ -9,11 +9,13 @@ model_params:
   width: 64
 
 data_params:
-  manifest: /root/Data/GIR_DIV2K_OT/manifest.jsonl
+  manifest: /root/Data/GIR_DIV2K_FNO_OT/manifests
   measure_eps: 1.0e-6
   synthetic: false
   allow_identity: false
   bucket_by_shape: true
+  holdout_sizes: [80]
+  include_holdout: false
   num_workers: 4
   pin_memory: true
 

@@ -174,7 +174,7 @@ def make_model_spec(config, fno_checkpoint=None):
     if checkpoint is not None:
         args['codec_checkpoint'] = checkpoint
     args.setdefault('measure_eps', config.get('measure_eps', 1e-6))
-    args.setdefault('grid_range', config.get('grid_range', [-5.0, 5.0]))
+    args.setdefault('grid_range', config.get('grid_range', [0.0, 1.0]))
     return spec
 
 

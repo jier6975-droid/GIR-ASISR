@@ -56,6 +56,28 @@ def _dual_areas(grid: torch.Tensor) -> torch.Tensor:
     return dual
 
 
+def _geometric_vertex_weights(
+    height: int,
+    width: int,
+    *,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Boundary weights used by the GIR/C++ target mass discretization."""
+    weights = torch.ones((height, width), dtype=dtype, device=device)
+    weights[0, 0] = 6.0
+    weights[-1, -1] = 6.0
+    weights[0, -1] = 3.0
+    weights[-1, 0] = 3.0
+    if width > 2:
+        weights[0, 1:-1] = 2.0
+        weights[-1, 1:-1] = 2.0
+    if height > 2:
+        weights[1:-1, 0] = 2.0
+        weights[1:-1, -1] = 2.0
+    return weights
+
+
 def _broadcast_parameter(
     value: Union[float, torch.Tensor],
     shape: tuple[int, ...],
@@ -95,11 +117,13 @@ def recover_grayscale_from_mesh_batch(
     offset: Union[float, torch.Tensor] = 0.0,
     clamp: ClampValue = None,
 ) -> torch.Tensor:
-    """Recover one channel from source/target ``(B,2,H,W)`` mesh dual areas.
+    """Recover one channel using GIR ``G=sum(I)`` weighted vertex areas.
 
-    The target/source barycentric dual-area ratio automatically compensates
-    every edge and corner of the fixed diagonal triangulation, including
-    rectangular grids.
+    ``channel_mean`` is converted to ``G_I=channel_mean*H*W``. Recovery then
+    distributes ``G_I + offset*H*W`` over the target mesh's barycentric
+    dual areas multiplied by the GIR/C++ boundary weights, and finally
+    subtracts ``offset``. For a regular identity grid this returns the
+    constant ``channel_mean`` image.
     """
     src_grid, src_unbatched = _as_batched_grid(src_grid, "src_grid")
     tgt_grid, tgt_unbatched = _as_batched_grid(tgt_grid, "tgt_grid")
@@ -130,17 +154,20 @@ def recover_grayscale_from_mesh_batch(
     if torch.any(offsets < 0):
         raise ValueError("offset must be non-negative")
 
-    src_dual = _dual_areas(src_grid)
+    _, _, height, width = tgt_grid.shape
     tgt_dual = _dual_areas(tgt_grid)
-    threshold = torch.finfo(src_dual.dtype).tiny
-    if torch.any(src_dual <= threshold):
-        raise ValueError("source grid has zero or degenerate dual area")
-
-    area_ratio = tgt_dual / src_dual
-    ratio_mean = area_ratio.mean(dim=(-2, -1), keepdim=True)
-    if torch.any(ratio_mean <= threshold) or not torch.isfinite(area_ratio).all():
-        raise ValueError("target grid has invalid or degenerate total dual area")
-    normalized_measure = area_ratio / ratio_mean
+    weights = _geometric_vertex_weights(
+        height,
+        width,
+        device=tgt_grid.device,
+        dtype=tgt_grid.dtype,
+    )
+    weighted_area = tgt_dual * weights
+    area_mean = weighted_area.mean(dim=(-2, -1), keepdim=True)
+    threshold = torch.finfo(weighted_area.dtype).tiny
+    if torch.any(area_mean <= threshold) or not torch.isfinite(weighted_area).all():
+        raise ValueError("target grid has invalid or degenerate weighted area")
+    normalized_measure = weighted_area / area_mean
     image = (
         normalized_measure * (means + offsets)[:, None, None]
         - offsets[:, None, None]

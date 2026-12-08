@@ -75,7 +75,7 @@ class GIRLIIF(nn.Module):
     """Frozen RGB-to-mu codec followed by an independent six-channel LIIF."""
 
     def __init__(self, encoder_spec, imnet_spec=None, codec_checkpoint=None,
-                 codec_args=None, measure_eps=1e-6, grid_range=(-5.0, 5.0),
+                 codec_args=None, measure_eps=1e-6, grid_range=(0.0, 1.0),
                  local_ensemble=True, feat_unfold=True, cell_decode=True,
                  codec=None):
         super().__init__()

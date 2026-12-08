@@ -31,7 +31,18 @@ from gir.measure import to_target_measure
 LOGGER = logging.getLogger("train_gir_fno")
 REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "gir" / "fno-div2k-rgb.yaml"
-SUCCESS_STATUSES = {"ok", "success", "complete", "completed"}
+SUCCESS_STATUSES = {"ok", "success", "complete", "completed", "mu_complete", "mesh_converted"}
+QUARANTINE_STATUSES = {"quarantine", "quarantined"}
+SPLIT_ALIASES = {
+    "train": {"train"},
+    "val": {"val", "valid"},
+    "valid": {"val", "valid"},
+}
+MANIFEST_FIELD_ALIASES = {
+    "input_path": ("input_path", "measure_path"),
+    "mesh_path": ("mesh_path", "mesh_norm_path"),
+    "mean": ("mean", "channel_mean"),
+}
 
 
 def set_seed(seed: int, deterministic: bool = True) -> None:
@@ -111,6 +122,45 @@ def _measure_from_image(image_chw: torch.Tensor, eps: float) -> tuple[torch.Tens
     return result, image_chw.mean(dim=(-2, -1))
 
 
+def _split_matches(entry_split: Any, requested: str) -> bool:
+    accepted = SPLIT_ALIASES.get(requested, {requested})
+    return str(entry_split) in accepted
+
+
+def _first_present(entry: Mapping[str, Any], names: Sequence[str]) -> Any:
+    for name in names:
+        value = entry.get(name)
+        if value is not None:
+            return value
+    return None
+
+
+def canonicalize_manifest_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy a manifest row and fill FNO field aliases used by this trainer."""
+    normalized = dict(entry)
+    for canonical, aliases in MANIFEST_FIELD_ALIASES.items():
+        if normalized.get(canonical) is None:
+            value = _first_present(entry, aliases)
+            if value is not None:
+                normalized[canonical] = value
+    return normalized
+
+
+def _iter_manifest_files(manifest_path: Path) -> list[Path]:
+    if manifest_path.is_file():
+        return [manifest_path]
+    if not manifest_path.is_dir():
+        raise FileNotFoundError(f"Manifest does not exist: {manifest_path}")
+    files = sorted(
+        path
+        for path in manifest_path.glob("*.jsonl")
+        if path.name not in {"failed.jsonl", "quarantine.jsonl"}
+    )
+    if not files:
+        raise FileNotFoundError(f"No JSONL manifests found in {manifest_path}")
+    return files
+
+
 class ManifestOTDataset(Dataset):
     """Read successful density/mesh pairs from a JSONL preparation manifest."""
 
@@ -121,37 +171,57 @@ class ManifestOTDataset(Dataset):
         measure_eps: float,
         allow_identity: bool = False,
         limit: int | None = None,
+        holdout_sizes: Sequence[int] | None = None,
+        include_holdout: bool = False,
     ) -> None:
         self.manifest_path = _resolve_manifest_path(manifest_path)
-        if not self.manifest_path.is_file():
+        if not self.manifest_path.exists():
             raise FileNotFoundError(f"Manifest does not exist: {self.manifest_path}")
-        self.manifest_dir = self.manifest_path.parent
+        self.manifest_dir = (
+            self.manifest_path if self.manifest_path.is_dir() else self.manifest_path.parent
+        )
         self.split = split
         self.measure_eps = float(measure_eps)
+        self.holdout_sizes = {int(size) for size in (holdout_sizes or [])}
         self.entries: list[dict[str, Any]] = []
 
-        with self.manifest_path.open("r", encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, start=1):
-                if not line.strip():
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"Invalid JSON at {self.manifest_path}:{line_number}") from exc
-                if entry.get("split") != split or entry.get("status") not in SUCCESS_STATUSES:
-                    continue
-                if entry.get("backend") == "identity" and not allow_identity:
-                    raise ValueError(
-                        "Identity meshes are smoke-only. Set data_params.allow_identity=true "
-                        "only for an explicit test run."
-                    )
-                for field in ("input_path", "mesh_path", "size", "mean"):
-                    if entry.get(field) is None:
-                        raise ValueError(f"Successful manifest entry is missing {field}: line {line_number}")
-                entry["_line_number"] = line_number
-                self.entries.append(entry)
-                if limit is not None and len(self.entries) >= limit:
-                    break
+        for source in _iter_manifest_files(self.manifest_path):
+            with source.open("r", encoding="utf-8") as handle:
+                for line_number, line in enumerate(handle, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        raw_entry = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(f"Invalid JSON at {source}:{line_number}") from exc
+                    entry = canonicalize_manifest_entry(raw_entry)
+                    status = str(entry.get("status", ""))
+                    if status in QUARANTINE_STATUSES:
+                        continue
+                    if not _split_matches(entry.get("split"), split):
+                        continue
+                    if status not in SUCCESS_STATUSES:
+                        continue
+                    if entry.get("backend") == "identity" and not allow_identity:
+                        raise ValueError(
+                            "Identity meshes are smoke-only. Set data_params.allow_identity=true "
+                            "only for an explicit test run."
+                        )
+                    for field in ("input_path", "mesh_path", "size", "mean"):
+                        if entry.get(field) is None:
+                            raise ValueError(
+                                f"Successful manifest entry is missing {field}: {source}:{line_number}"
+                            )
+                    size = int(entry["size"])
+                    if self.holdout_sizes and size in self.holdout_sizes and not include_holdout:
+                        continue
+                    entry["_line_number"] = line_number
+                    entry["_source_manifest"] = str(source)
+                    self.entries.append(entry)
+                    if limit is not None and len(self.entries) >= limit:
+                        break
+            if limit is not None and len(self.entries) >= limit:
+                break
 
         if not self.entries:
             raise ValueError(f"No successful split={split!r} samples found in {self.manifest_path}")
@@ -452,6 +522,8 @@ def build_dataset(config: Mapping[str, Any], split: str) -> Dataset:
         split=split,
         measure_eps=float(data["measure_eps"]),
         allow_identity=bool(data.get("allow_identity", False)),
+        holdout_sizes=data.get("holdout_sizes") or data.get("exclude_sizes") or [],
+        include_holdout=bool(data.get("include_holdout", False)),
     )
 
 

@@ -34,7 +34,7 @@ class GIRCodec(nn.Module):
         map_location: Any = "cpu",
         freeze_fno: bool = True,
         measure_eps: float = 1e-6,
-        grid_range: tuple[float, float] = (-5.0, 5.0),
+        grid_range: tuple[float, float] = (0.0, 1.0),
         predict_mode: str = "absolute",
         projection_eps: float = 1e-6,
         solver_boundary: str = "square",

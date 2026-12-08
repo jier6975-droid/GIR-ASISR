@@ -18,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from gir.recovery import recover_grayscale_from_mesh_batch  # noqa: E402
+from gir.solver import solve_mesh_from_mu  # noqa: E402
 from train_gir_fno import (  # noqa: E402
     ManifestOTDataset,
     _torch_load,
@@ -56,6 +57,10 @@ class ValidationTotals:
         self.mu_max_abs = 0.0
         self.recovery_squared_error = 0.0
         self.recovery_elements = 0
+        self.solve_recovery_squared_error = 0.0
+        self.solve_recovery_elements = 0
+        self.solve_mesh_absolute_error = 0.0
+        self.solve_mesh_elements = 0
 
     def update(
         self,
@@ -65,6 +70,8 @@ class ValidationTotals:
         target_mu: torch.Tensor,
         recovered: torch.Tensor,
         image: torch.Tensor,
+        solved_mesh: torch.Tensor | None = None,
+        solved_recovered: torch.Tensor | None = None,
     ) -> None:
         self.sample_count += int(prediction.shape[0])
         mesh_error = prediction - target
@@ -77,6 +84,14 @@ class ValidationTotals:
         recovery_error = recovered - image
         self.recovery_squared_error += float(recovery_error.square().sum())
         self.recovery_elements += recovery_error.numel()
+        if solved_mesh is not None:
+            solve_mesh_error = solved_mesh - target
+            self.solve_mesh_absolute_error += float(solve_mesh_error.abs().sum())
+            self.solve_mesh_elements += solve_mesh_error.numel()
+        if solved_recovered is not None:
+            solve_recovery_error = solved_recovered - image
+            self.solve_recovery_squared_error += float(solve_recovery_error.square().sum())
+            self.solve_recovery_elements += solve_recovery_error.numel()
 
     def result(self) -> dict[str, float | int]:
         if self.sample_count == 0:
@@ -87,6 +102,16 @@ class ValidationTotals:
             "mu_l1": self.mu_absolute_error / self.mu_elements,
             "mu_max_abs": self.mu_max_abs,
             "recovery_mse": self.recovery_squared_error / self.recovery_elements,
+            "mu_solve_mesh_mae": (
+                self.solve_mesh_absolute_error / self.solve_mesh_elements
+                if self.solve_mesh_elements
+                else None
+            ),
+            "mu_solve_recovery_mse": (
+                self.solve_recovery_squared_error / self.solve_recovery_elements
+                if self.solve_recovery_elements
+                else None
+            ),
         }
 
 
@@ -120,6 +145,8 @@ def validate(
         measure_eps=measure_eps,
         allow_identity=allow_identity,
         limit=limit,
+        holdout_sizes=data_params.get("holdout_sizes") or data_params.get("exclude_sizes") or [],
+        include_holdout=bool(data_params.get("include_holdout", False)),
     )
     loader = DataLoader(
         dataset,
@@ -156,6 +183,19 @@ def validate(
                     offset=measure_eps,
                     clamp=None,
                 )
+                solved_mesh = solve_mesh_from_mu(
+                    predicted_mu,
+                    grid_range=(0.0, 1.0),
+                    boundary="square",
+                    project=False,
+                )
+                solved_recovered = recover_grayscale_from_mesh_batch(
+                    reference,
+                    solved_mesh,
+                    channel_mean=means,
+                    offset=measure_eps,
+                    clamp=None,
+                )
                 totals.update(
                     prediction,
                     target,
@@ -163,6 +203,8 @@ def validate(
                     target_mu,
                     recovered,
                     image,
+                    solved_mesh=solved_mesh,
+                    solved_recovered=solved_recovered,
                 )
 
     metrics = totals.result()

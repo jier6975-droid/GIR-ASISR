@@ -257,7 +257,7 @@ def decode_mu(
     batch, _, height, width = mu6.shape
     meshes = solve_rgb_meshes_from_mu6(
         mu6,
-        grid_range=(-5.0, 5.0),
+        grid_range=(0.0, 1.0),
         boundary="square",
         project=False,
     )
@@ -265,7 +265,7 @@ def decode_mu(
         batch,
         height,
         width,
-        grid_range=(-5.0, 5.0),
+        grid_range=(0.0, 1.0),
         device=meshes.device,
         dtype=meshes.dtype,
     )

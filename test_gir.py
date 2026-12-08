@@ -166,7 +166,7 @@ def solve_output_mesh(mu6, codec, max_magnitude):
         codec, 'projection_eps', 1.0 - max_magnitude))
     return solve_rgb_meshes_from_mu6(
         mu6,
-        grid_range=getattr(codec, 'grid_range', (-5.0, 5.0)),
+        grid_range=getattr(codec, 'grid_range', (0.0, 1.0)),
         boundary=getattr(codec, 'solver_boundary', 'square'),
         project=False,
         eps=projection_eps,
@@ -374,7 +374,7 @@ def evaluate(config, model, device, output_dir=None,
                 height,
                 width,
                 grid_range=getattr(
-                    model.codec, 'grid_range', (-5.0, 5.0)),
+                    model.codec, 'grid_range', (0.0, 1.0)),
                 device=mesh.device,
                 dtype=mesh.dtype,
             )

@@ -12,7 +12,7 @@ def create_reference_grid(
     batch_size: int,
     height: int,
     width: int,
-    grid_range: tuple[float, float] = (-5.0, 5.0),
+    grid_range: tuple[float, float] = (0.0, 1.0),
     device: Union[torch.device, str, None] = None,
     dtype: torch.dtype = torch.float32,
 ) -> torch.Tensor:

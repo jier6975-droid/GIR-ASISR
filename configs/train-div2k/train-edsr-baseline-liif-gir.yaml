@@ -1,7 +1,7 @@
 # Set this explicitly (or pass --fno-checkpoint); no GIR/FNO weights ship here.
 fno_checkpoint: null
 measure_eps: 1.0e-6
-grid_range: [-5.0, 5.0]
+grid_range: [0.0, 1.0]
 output_dir: ./save/_train-edsr-baseline-liif-gir
 seed: 42
 
@@ -46,7 +46,7 @@ model:
   args:
     codec_checkpoint: null
     measure_eps: 1.0e-6
-    grid_range: [-5.0, 5.0]
+    grid_range: [0.0, 1.0]
     codec_args:
       solver_boundary: square
       projection_eps: 1.0e-6

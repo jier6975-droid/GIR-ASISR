@@ -86,6 +86,15 @@ class GIRCoreTests(unittest.TestCase):
         expected = means[:, :, None, None].expand(2, 3, 5, 7)
         self.assertTrue(torch.allclose(recovered, expected, atol=1e-6, rtol=0))
 
+    def test_codec_and_solver_default_to_unit_interval(self):
+        codec = GIRCodec(fno=IdentityFNO(), measure_eps=1e-6)
+        self.assertEqual(codec.grid_range, (0.0, 1.0))
+        reference = create_reference_grid(1, 6, 8)
+        self.assertAlmostEqual(float(reference[0, 0].min()), 0.0)
+        self.assertAlmostEqual(float(reference[0, 0].max()), 1.0)
+        self.assertAlmostEqual(float(reference[0, 1, 0, 0]), 1.0)
+        self.assertAlmostEqual(float(reference[0, 1, -1, 0]), 0.0)
+
     def test_rgb_codec_batch_shape_and_constant_round_trip(self):
         codec = GIRCodec(fno=IdentityFNO(), measure_eps=1e-6)
         values = torch.tensor([[0.2, 0.4, 0.6], [0.1, 0.3, 0.8]])
